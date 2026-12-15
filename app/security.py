@@ -1,18 +1,23 @@
 import os
 from datetime import datetime, timedelta, timezone
+from dotenv import load_dotenv
 import jwt
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
-
 from app.database import get_db
 from app.models import User
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+
+load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY", "fallback-dev-secret-change-me")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # Token lasts 24 hours
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 
 # 1. Password hashing utility (Argon2)
 password_hash = PasswordHash.recommended()
@@ -56,3 +61,21 @@ def get_current_user(
         raise credentials_exception
 
     return user
+
+def verify_google_token(credential: str) -> dict:
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="GOOGLE_CLIENT_ID is not configured on the server",
+        )
+    try:
+        return id_token.verify_oauth2_token(
+            credential,
+            google_requests.Request(),
+            GOOGLE_CLIENT_ID,
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Google token",
+        )
