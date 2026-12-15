@@ -125,6 +125,16 @@ def update_unit(
             detail="No update data provided"
         )
 
+    if "unit_number" in updates:
+        duplicate = db.query(Unit).filter(
+            Unit.property_id == unit.property_id,
+            Unit.unit_number == updates["unit_number"],
+            Unit.id != unit.id
+        ).first()
+
+        if duplicate:
+            raise HTTPException(status_code=400, detail="Unit already exists")
+
     for key, value in updates.items():
         if value is None:
             raise HTTPException(
