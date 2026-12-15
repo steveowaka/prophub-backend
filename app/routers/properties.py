@@ -87,7 +87,7 @@ def update_property(
             detail="Property not found"
         )
 
-    update_data = property_data.model_dump(exclude_unset=True)
+    update_data = property_data.model_dump(exclude_unset=True, exclude_none=True)
 
     for key, value in update_data.items():
         setattr(property, key, value)
