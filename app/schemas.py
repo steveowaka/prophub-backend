@@ -73,3 +73,25 @@ class PropertyOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class UnitCreate(BaseModel):
+    unit_number: str = Field(..., min_length=1, max_length=20)
+    monthly_rent: int = Field(..., gt=0)
+    property_id: int
+
+
+class UnitUpdate(BaseModel):
+    unit_number: str | None = Field(None, min_length=1, max_length=20)
+    monthly_rent: int | None = Field(None, gt=0)
+
+
+class UnitOut(BaseModel):
+    id: int
+    unit_number: str
+    monthly_rent: int
+    property_id: int
+
+    class Config:
+        from_attributes = True
+
