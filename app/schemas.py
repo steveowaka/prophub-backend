@@ -95,3 +95,25 @@ class UnitOut(BaseModel):
     class Config:
         from_attributes = True
 
+# Dashboard
+
+class NotPaidTenant(BaseModel):
+    tenant_id: int
+    tenant_name: str
+    unit: str            
+    rent: int
+    status: str          
+    days_late: int
+
+
+class DashboardSummary(BaseModel):
+    month: str          
+    rent_expected: int
+    rent_collected: int
+    unpaid_tenants: int
+    amount_owed: int
+    units_total: int
+    units_occupied: int
+    units_vacant: int
+    properties_total: int
+    not_paid: list[NotPaidTenant]
