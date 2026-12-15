@@ -13,7 +13,6 @@ class UserOut(BaseModel):
     id: int
     full_name: str
     email: EmailStr
-    auth_provider: str
 
     class Config:
         from_attributes = True

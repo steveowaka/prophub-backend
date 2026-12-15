@@ -51,7 +51,6 @@ def login_landlord(payload: UserLogin, db: Session = Depends(get_db)):
     token = create_access_token(user_id=user.id)
     return {"access_token": token, "token_type": "bearer", "user": user}
 
-
 @router.post("/login-swagger", include_in_schema=False)
 def login_for_swagger(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == form_data.username).first()

@@ -29,8 +29,8 @@ def create_access_token(user_id: int) -> str:
     payload = {"sub": str(user_id), "exp": expire}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
-# 3. The get_current_user dependency (Used by you AND all your teammates!)
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login-swagger")
+# 3. The get_current_user dependency 
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login-swagger")
 
 def get_current_user(
     token: str = Depends(oauth2_scheme),
