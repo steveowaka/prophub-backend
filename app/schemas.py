@@ -117,3 +117,24 @@ class DashboardSummary(BaseModel):
     units_vacant: int
     properties_total: int
     not_paid: list[NotPaidTenant]
+
+class TenantCreate(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=100)
+    phone: str = Field(..., pattern=r"^0[17]\d{8}$")
+    id_number: str = Field(..., pattern=r"^\d{6,10}$") 
+    unit_id: int
+    move_in_date: date
+
+
+class TenantOut(BaseModel):
+    id: int
+    full_name: str
+    phone: str
+    id_number: str
+    move_in_date: date
+    move_out_date: date | None = None
+    unit_id: int
+    unit_number: str
+    property_name: str
+    monthly_rent: int
+    rent_status: str 
