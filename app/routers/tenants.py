@@ -1,9 +1,7 @@
 from datetime import date
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
-
 from app.database import get_db
 from app.models import Property, Tenant, Unit, User
 from app.routers.payments import get_rent_status
@@ -22,8 +20,11 @@ def tenant_to_dict(tenant):
         "full_name": tenant.full_name,
         "phone": tenant.phone,
         "id_number": tenant.id_number,
+        "email": tenant.email,
         "move_in_date": tenant.move_in_date,
         "move_out_date": tenant.move_out_date,
+        "notice_given_on": tenant.notice_given_on,
+        "planned_move_out": tenant.planned_move_out,
         "unit_id": tenant.unit.id,
         "unit_number": tenant.unit.unit_number,
         "property_name": tenant.unit.property.name,
@@ -64,6 +65,7 @@ def create_tenant(
         full_name=tenant.full_name,
         phone=tenant.phone,
         id_number=tenant.id_number,
+        email=str(tenant.email).strip().lower() if tenant.email else None,
         move_in_date=tenant.move_in_date,
         unit_id=unit.id
     )

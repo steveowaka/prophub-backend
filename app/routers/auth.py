@@ -1,18 +1,32 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import User
-from app.schemas import GoogleAuthRequest, TokenResponse, UserLogin, UserOut, UserRegister
-from app.security import (create_access_token, get_current_user, hash_password, verify_google_token, verify_password,)
+from app.models import Tenant, User
+from app.schemas import (
+    GoogleAuthRequest,
+    TokenResponse,
+    UserLogin,
+    UserOut,
+    UserRegister,
+)
+from app.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_google_token,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register_landlord(payload: UserRegister, db: Session = Depends(get_db)):
-    existing_user = db.query(User).filter(User.email == payload.email).first()
+def register_user(payload: UserRegister, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    existing_user = db.query(User).filter(func.lower(User.email) == email).first()
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -21,8 +35,9 @@ def register_landlord(payload: UserRegister, db: Session = Depends(get_db)):
 
     new_user = User(
         full_name=payload.full_name,
-        email=payload.email,
+        email=email,
         hashed_password=hash_password(payload.password),
+        role=payload.role,
     )
     db.add(new_user)
     db.commit()
@@ -33,8 +48,9 @@ def register_landlord(payload: UserRegister, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login_landlord(payload: UserLogin, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == payload.email).first()
+def login_user(payload: UserLogin, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not user.hashed_password or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -46,8 +62,12 @@ def login_landlord(payload: UserLogin, db: Session = Depends(get_db)):
 
 
 @router.post("/login-swagger", include_in_schema=False)
-def login_for_swagger(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == form_data.username).first()
+def login_for_swagger(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+):
+    email = form_data.username.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not user.hashed_password or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -67,18 +87,36 @@ def get_logged_in_user(current_user: User = Depends(get_current_user)):
 @router.post("/google", response_model=TokenResponse)
 def google_sign_in(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
     idinfo = verify_google_token(payload.credential)
-    email = idinfo.get("email")
-    full_name = idinfo.get("name") or email.split("@")[0]
+    raw_email = idinfo.get("email")
 
-    if not email:
+    if not raw_email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Google account did not provide an email address",
         )
 
-    user = db.query(User).filter(User.email == email).first()
+    email = raw_email.strip().lower()
+    full_name = idinfo.get("name") or email.split("@")[0]
+
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user:
-        user = User(full_name=full_name, email=email, hashed_password=None)
+        matching_tenant = (
+            db.query(Tenant)
+            .filter(
+                Tenant.email.isnot(None),
+                func.lower(Tenant.email) == email,
+                Tenant.move_out_date.is_(None),
+            )
+            .first()
+        )
+        role = "tenant" if matching_tenant else "landlord"
+
+        user = User(
+            full_name=full_name,
+            email=email,
+            hashed_password=None,
+            role=role,
+        )
         db.add(user)
         db.commit()
         db.refresh(user)

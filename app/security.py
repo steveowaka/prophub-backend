@@ -6,9 +6,10 @@ from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import User
+from app.models import Tenant, User
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 
@@ -22,11 +23,14 @@ GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 # 1. Password hashing utility (Argon2)
 password_hash = PasswordHash.recommended()
 
+
 def hash_password(plain_password: str) -> str:
     return password_hash.hash(plain_password)
 
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
+
 
 # 2. JWT Token generator
 def create_access_token(user_id: int) -> str:
@@ -34,12 +38,14 @@ def create_access_token(user_id: int) -> str:
     payload = {"sub": str(user_id), "exp": expire}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
-# 3. The get_current_user dependency 
+
+# 3. The get_current_user dependency
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login-swagger")
+
 
 def get_current_user(
     token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -52,15 +58,47 @@ def get_current_user(
         user_id: str | None = payload.get("sub")
         if user_id is None:
             raise credentials_exception
-    except InvalidTokenError:
+        parsed_user_id = int(user_id)
+    except (InvalidTokenError, ValueError):
         raise credentials_exception
 
-    # Look up the landlord in the database
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    # Look up the user (landlord or tenant) in the database
+    user = db.query(User).filter(User.id == parsed_user_id).first()
     if user is None:
         raise credentials_exception
 
     return user
+
+
+# 4. The get_current_tenant dependency
+def get_current_tenant(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Tenant:
+    if current_user.role != "tenant":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tenant access required",
+        )
+
+    tenant = (
+        db.query(Tenant)
+        .filter(
+            Tenant.email.isnot(None),
+            func.lower(Tenant.email) == func.lower(current_user.email),
+            Tenant.move_out_date.is_(None),
+        )
+        .order_by(Tenant.id.desc())
+        .first()
+    )
+    if tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active tenancy found for your email. Ask your landlord to link your email to your unit.",
+        )
+
+    return tenant
+
 
 def verify_google_token(credential: str) -> dict:
     if not GOOGLE_CLIENT_ID:

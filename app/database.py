@@ -1,7 +1,4 @@
-import os
-
-from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 load_dotenv()
@@ -25,3 +22,36 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_phase2_columns(target_engine=engine):
+    inspector = inspect(target_engine)
+    tables = inspector.get_table_names()
+
+    with target_engine.begin() as conn:
+        if "users" in tables:
+            user_cols = {col["name"] for col in inspector.get_columns("users")}
+            if "role" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN role VARCHAR NOT NULL DEFAULT 'landlord'"
+                    )
+                )
+
+        if "tenants" in tables:
+            tenant_cols = {col["name"] for col in inspector.get_columns("tenants")}
+            if "email" not in tenant_cols:
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN email VARCHAR"))
+                conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_tenants_email ON tenants (email)"
+                    )
+                )
+            if "notice_given_on" not in tenant_cols:
+                conn.execute(
+                    text("ALTER TABLE tenants ADD COLUMN notice_given_on DATE")
+                )
+            if "planned_move_out" not in tenant_cols:
+                conn.execute(
+                    text("ALTER TABLE tenants ADD COLUMN planned_move_out DATE")
+                )
