@@ -1,4 +1,4 @@
-
+from typing import Literal
 from datetime import date
 from pydantic import BaseModel, EmailStr, Field
 
@@ -7,6 +7,7 @@ class UserRegister(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
     password: str = Field(..., min_length=8)
+    role: Literal["landlord", "tenant"] = "landlord"
 
 
 class UserLogin(BaseModel):
@@ -18,6 +19,7 @@ class UserOut(BaseModel):
     id: int
     full_name: str
     email: EmailStr
+    role: str = "landlord"
 
     class Config:
         from_attributes = True
@@ -95,19 +97,20 @@ class UnitOut(BaseModel):
     class Config:
         from_attributes = True
 
+
 # Dashboard
 
 class NotPaidTenant(BaseModel):
     tenant_id: int
     tenant_name: str
-    unit: str            
+    unit: str
     rent: int
-    status: str          
+    status: str
     days_late: int
 
 
 class DashboardSummary(BaseModel):
-    month: str          
+    month: str
     rent_expected: int
     rent_collected: int
     unpaid_tenants: int
@@ -118,10 +121,14 @@ class DashboardSummary(BaseModel):
     properties_total: int
     not_paid: list[NotPaidTenant]
 
+
+# Tenants
+
 class TenantCreate(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=100)
     phone: str = Field(..., pattern=r"^0[17]\d{8}$")
-    id_number: str = Field(..., pattern=r"^\d{6,10}$") 
+    id_number: str = Field(..., pattern=r"^\d{6,10}$")
+    email: EmailStr | None = None
     unit_id: int
     move_in_date: date
 
@@ -131,13 +138,40 @@ class TenantOut(BaseModel):
     full_name: str
     phone: str
     id_number: str
+    email: str | None = None
     move_in_date: date
     move_out_date: date | None = None
+    notice_given_on: date | None = None
+    planned_move_out: date | None = None
     unit_id: int
     unit_number: str
     property_name: str
     monthly_rent: int
-    rent_status: str 
+    rent_status: str
+
 
 class TenantMoveOut(BaseModel):
     move_out_date: date
+
+
+#  Tenant Portal
+
+class TenantMeOut(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    phone: str
+    unit_id: int
+    unit_number: str
+    monthly_rent: int
+    property_id: int
+    property_name: str
+    property_location: str
+    rent_due_day: int = 5
+    rent_status: str
+    notice_given_on: date | None = None
+    planned_move_out: date | None = None
+
+
+class MoveOutNoticeCreate(BaseModel):
+    planned_move_out: date
