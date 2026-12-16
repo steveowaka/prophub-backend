@@ -138,3 +138,6 @@ class TenantOut(BaseModel):
     property_name: str
     monthly_rent: int
     rent_status: str 
+
+class TenantMoveOut(BaseModel):
+    move_out_date: date
