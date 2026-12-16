@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Property, Tenant, Unit, User
 from app.routers.payments import get_rent_status
-from app.schemas import TenantCreate, TenantOut
+from app.schemas import TenantCreate, TenantMoveOut, TenantOut
 from app.security import get_current_user
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
@@ -106,3 +106,38 @@ def get_tenants(
     tenants = query.order_by(Tenant.full_name).all()
 
     return [tenant_to_dict(t) for t in tenants]
+
+# Tenant move-out
+@router.put("/{tenant_id}/move-out", response_model=TenantOut)
+def move_out_tenant(
+    tenant_id: int,
+    data: TenantMoveOut,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    tenant = (
+        db.query(Tenant)
+        .join(Unit)
+        .join(Property)
+        .filter(
+            Tenant.id == tenant_id,
+            Property.owner_id == current_user.id
+        )
+        .first()
+    )
+
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    if tenant.move_out_date is not None:
+        raise HTTPException(status_code=400, detail="This tenant already has a move-out date")
+
+    if data.move_out_date < tenant.move_in_date:
+        raise HTTPException(status_code=400, detail="Move-out date cannot be before the move-in date")
+
+    tenant.move_out_date = data.move_out_date
+
+    db.commit()
+    db.refresh(tenant)
+
+    return tenant_to_dict(tenant)
