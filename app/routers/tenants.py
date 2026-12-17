@@ -142,4 +142,4 @@ def move_out_tenant(
     db.commit()
     db.refresh(tenant)
 
-    return tenant_to_dict(tenant)
+    return tenant_to_dict(tenant) 
