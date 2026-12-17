@@ -1,15 +1,26 @@
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from datetime import date
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Payment, Tenant, User
-from app.schemas import PaymentCreate, PaymentOut
-from app.security import get_current_user
+from app.models import (
+    Payment,
+    Tenant,
+    User,
+    PaystackCheckout,
+)
+from app.schemas import (
+    PaymentCreate,
+    PaymentOut,
+    PaystackVerifyRequest,
+)
+from app.security import get_current_user, get_current_tenant
+from app.services import paystack
 
 router = APIRouter(prefix="/payments", tags=["payments"])
-
 
 def get_rent_status(tenant, month):
     rent = tenant.unit.monthly_rent
@@ -33,7 +44,7 @@ def get_rent_status(tenant, month):
     else:
         return "Pending"
 
-
+# Existing landlord payment endpoint
 @router.post("/", response_model=PaymentOut)
 def record_payment(
     payment: PaymentCreate,
@@ -63,7 +74,7 @@ def record_payment(
 
     return new_payment
 
-
+# Existing landlord payment history endpoint
 @router.get("/", response_model=list[PaymentOut])
 def get_payments(
     tenant_id: int = None,
@@ -79,3 +90,179 @@ def get_payments(
                 my_payments.append(p)
 
     return my_payments
+
+# Tenant starts paying rent through Paystack
+@router.post("/paystack/checkout")
+def paystack_checkout(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant: Tenant = Depends(get_current_tenant),
+):
+    if not tenant.email:
+        raise HTTPException(
+            status_code=400,
+            detail="Your tenancy does not have an email address"
+        )
+
+    month = date.today().strftime("%Y-%m")
+
+    total_paid = (
+        db.query(func.coalesce(func.sum(Payment.amount), 0))
+        .filter(
+            Payment.tenant_id == tenant.id,
+            Payment.month_paid_for == month
+        )
+        .scalar()
+    )
+
+    amount_due = tenant.unit.monthly_rent - total_paid
+
+    if amount_due <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Your rent for this month is already paid"
+        )
+
+    try:
+        checkout = paystack.create_rent_checkout(
+            email=tenant.email,
+            amount_kes=amount_due
+        )
+    except (paystack.PaystackError, ValueError) as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
+
+    if not checkout.get("authorization_url"):
+        raise HTTPException(
+            status_code=502,
+            detail="Paystack did not return a checkout URL"
+        )
+
+    pending_checkout = PaystackCheckout(
+        reference=checkout["reference"],
+        amount=amount_due,
+        month_paid_for=month,
+        tenant_id=tenant.id
+    )
+
+    db.add(pending_checkout)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This payment reference already exists"
+        )
+
+    return {
+        "message": "Checkout created successfully",
+        "reference": checkout["reference"],
+        "authorization_url": checkout["authorization_url"],
+        "access_code": checkout["access_code"],
+        "amount": amount_due,
+        "currency": "KES",
+        "month_paid_for": month
+    }
+
+# Tenant verifies payment after completing Paystack checkout
+@router.post("/paystack/verify", response_model=PaymentOut)
+def verify_paystack_payment(
+    payload: PaystackVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant: Tenant = Depends(get_current_tenant),
+):
+    reference = payload.reference.strip()
+
+    if not reference:
+        raise HTTPException(
+            status_code=400,
+            detail="Payment reference is required"
+        )
+
+    # Check whether this reference was already recorded.
+    existing_payment = (
+        db.query(Payment)
+        .filter(Payment.paystack_reference == reference)
+        .first()
+    )
+
+    if existing_payment:
+        if existing_payment.tenant_id != tenant.id:
+            raise HTTPException(
+                status_code=404,
+                detail="Payment reference not found"
+            )
+
+        return existing_payment
+
+    # Find the checkout and make sure it belongs to this tenant.
+    checkout = (
+        db.query(PaystackCheckout)
+        .filter(
+            PaystackCheckout.reference == reference,
+            PaystackCheckout.tenant_id == tenant.id
+        )
+        .first()
+    )
+
+    if checkout is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Checkout not found"
+        )
+
+    # Ask Paystack to verify the transaction.
+    try:
+        payment_data = paystack.verify_rent_payment(
+            reference=reference,
+            amount_kes=checkout.amount
+        )
+    except (paystack.PaystackError, ValueError) as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    # Only save the payment after Paystack confirms it.
+    new_payment = Payment(
+        amount=checkout.amount,
+        date_paid=date.today(),
+        method="Paystack",
+        mpesa_code=None,
+        paystack_reference=reference,
+        month_paid_for=checkout.month_paid_for,
+        tenant_id=tenant.id
+    )
+
+    db.add(new_payment)
+    db.delete(checkout)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+        # If another request already saved this reference,
+        # return that payment instead of recording it again.
+        existing_payment = (
+            db.query(Payment)
+            .filter(Payment.paystack_reference == reference)
+            .first()
+        )
+
+        if existing_payment and existing_payment.tenant_id == tenant.id:
+            return existing_payment
+
+        raise HTTPException(
+            status_code=409,
+            detail="This payment has already been recorded"
+        )
+
+    db.refresh(new_payment)
+
+    return new_payment
