@@ -58,3 +58,16 @@ def ensure_phase2_columns(target_engine=engine):
                 conn.execute(
                     text("ALTER TABLE tenants ADD COLUMN planned_move_out DATE")
                 )
+
+        if "payments" in tables:
+            payment_cols = {col["name"] for col in inspector.get_columns("payments")}
+            if "paystack_reference" not in payment_cols:
+                conn.execute(
+                    text("ALTER TABLE payments ADD COLUMN paystack_reference VARCHAR")
+                )
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_payments_paystack_reference "
+                        "ON payments (paystack_reference)"
+                    )
+                )
