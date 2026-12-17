@@ -1,12 +1,7 @@
 from datetime import date, timedelta
 from uuid import uuid4
-from fastapi.testclient import TestClient
-from app.main import app
 
-client = TestClient(app)
-
-
-def test_tenant_flow_me_and_move_out():
+def test_tenant_flow_me_and_move_out(client):
     tag = uuid4().hex[:8]
     landlord_email = f"landlord_{tag}@example.com"
     tenant_email = f"grace_{tag}@example.com"
