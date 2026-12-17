@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Payment, Tenant, User
-from app.schemas import MoveOutNoticeCreate, TenantMeOut
+from app.schemas import MoveOutNoticeCreate, TenantMeOut, PaymentOut
 from app.security import get_current_tenant, get_current_user
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
@@ -54,6 +54,19 @@ def _build_tenant_me(
         rent_status=rent_status,
         notice_given_on=tenant.notice_given_on,
         planned_move_out=tenant.planned_move_out,
+    )
+
+
+@router.get("/payments", response_model=list[PaymentOut])
+def get_my_payment_history(
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_current_tenant),
+):
+    return (
+        db.query(Payment)
+        .filter(Payment.tenant_id == tenant.id)
+        .order_by(Payment.date_paid.desc(), Payment.id.desc())
+        .all()
     )
 
 
