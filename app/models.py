@@ -3,14 +3,17 @@ from sqlalchemy import Column, Integer, String, Date, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from app.database import Base
 
+
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
     full_name = Column(String, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
+    role = Column(String, nullable=False, default="landlord")
     hashed_password = Column(String, nullable=True)  # empty for Google sign-in users
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     properties = relationship("Property", back_populates="owner")
+
 
 class Property(Base):
     __tablename__ = "properties"
@@ -20,7 +23,8 @@ class Property(Base):
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     owner = relationship("User", back_populates="properties")
     units = relationship("Unit", back_populates="property")
-    
+
+
 class Unit(Base):
     __tablename__ = "units"
     id = Column(Integer, primary_key=True, index=True)
@@ -37,6 +41,9 @@ class Tenant(Base):
     full_name = Column(String, nullable=False)
     phone = Column(String, nullable=False)
     id_number = Column(String, nullable=False)
+    email = Column(String, nullable=True, index=True)
+    notice_given_on = Column(Date, nullable=True)
+    planned_move_out = Column(Date, nullable=True)
     rent_due_day = Column(Integer, default=5)               # rent due on the 5th
     move_in_date = Column(Date, nullable=False)
     move_out_date = Column(Date, nullable=True)             # empty = still living there
@@ -54,4 +61,4 @@ class Payment(Base):
     mpesa_code = Column(String, nullable=True)              # empty for Cash and Bank
     month_paid_for = Column(String, nullable=False)         # e.g. "2026-12"
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    tenant = relationship("Tenant", back_populates="payments")    
+    tenant = relationship("Tenant", back_populates="payments")
