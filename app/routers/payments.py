@@ -1,6 +1,10 @@
 from datetime import date
+import hashlib
+import hmac
+import json
+import os
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -266,3 +270,135 @@ def verify_paystack_payment(
     db.refresh(new_payment)
 
     return new_payment
+
+
+# Paystack server-to-server notification endpoint.
+@router.post("/paystack/webhook")
+async def paystack_webhook(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    body = await request.body()
+    signature = request.headers.get("x-paystack-signature", "")
+    secret = os.getenv("PAYSTACK_SECRET_KEY")
+
+    if not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Paystack webhook is not configured"
+        )
+
+    expected_signature = hmac.new(
+        secret.encode("utf-8"),
+        body,
+        hashlib.sha512
+    ).hexdigest()
+
+    if not signature or not hmac.compare_digest(
+        expected_signature,
+        signature
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Paystack webhook signature"
+        )
+
+    try:
+        event = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid webhook payload"
+        )
+
+    if event.get("event") != "charge.success":
+        return {"status": "ignored"}
+
+    data = event.get("data") or {}
+    reference = data.get("reference")
+
+    if not isinstance(reference, str) or not reference.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Payment reference is missing"
+        )
+
+    reference = reference.strip()
+
+    existing_payment = (
+        db.query(Payment)
+        .filter(Payment.paystack_reference == reference)
+        .first()
+    )
+
+    if existing_payment:
+        return {"status": "already_processed"}
+
+    checkout = (
+        db.query(PaystackCheckout)
+        .filter(PaystackCheckout.reference == reference)
+        .first()
+    )
+
+    if checkout is None:
+        # A valid webhook may arrive after the browser verification
+        # has already processed and deleted the pending checkout.
+        return {"status": "checkout_not_found"}
+
+    try:
+        verified = paystack.verify_rent_payment(
+            reference=reference,
+            amount_kes=checkout.amount
+        )
+    except (paystack.PaystackError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="Paystack transaction could not be verified"
+        )
+
+    # The server-side verification is authoritative. The webhook
+    # payload alone is not sufficient to create a payment.
+    if (
+        verified.get("reference") != reference
+        or verified.get("status") != "success"
+        or verified.get("amount") != checkout.amount * 100
+        or verified.get("currency") != "KES"
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Verified transaction details do not match checkout"
+        )
+
+    new_payment = Payment(
+        amount=checkout.amount,
+        date_paid=date.today(),
+        method="Paystack",
+        mpesa_code=None,
+        paystack_reference=reference,
+        month_paid_for=checkout.month_paid_for,
+        tenant_id=checkout.tenant_id
+    )
+
+    db.add(new_payment)
+    db.delete(checkout)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+        existing_payment = (
+            db.query(Payment)
+            .filter(Payment.paystack_reference == reference)
+            .first()
+        )
+
+        if existing_payment:
+            return {"status": "already_processed"}
+
+        raise HTTPException(
+            status_code=409,
+            detail="Payment could not be saved"
+        )
+
+    return {"status": "payment_recorded"}
