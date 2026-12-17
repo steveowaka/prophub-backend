@@ -3,7 +3,6 @@ from sqlalchemy import Column, Integer, String, Date, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from app.database import Base
 
-
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
@@ -14,7 +13,6 @@ class User(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     properties = relationship("Property", back_populates="owner")
 
-
 class Property(Base):
     __tablename__ = "properties"
     id = Column(Integer, primary_key=True, index=True)
@@ -24,7 +22,6 @@ class Property(Base):
     owner = relationship("User", back_populates="properties")
     units = relationship("Unit", back_populates="property")
 
-
 class Unit(Base):
     __tablename__ = "units"
     id = Column(Integer, primary_key=True, index=True)
@@ -33,7 +30,6 @@ class Unit(Base):
     property_id = Column(Integer, ForeignKey("properties.id"), nullable=False)
     property = relationship("Property", back_populates="units")
     tenants = relationship("Tenant", back_populates="unit")
-
 
 class Tenant(Base):
     __tablename__ = "tenants"
@@ -51,14 +47,24 @@ class Tenant(Base):
     unit = relationship("Unit", back_populates="tenants")
     payments = relationship("Payment", back_populates="tenant")
 
-
 class Payment(Base):
     __tablename__ = "payments"
     id = Column(Integer, primary_key=True, index=True)
     amount = Column(Integer, nullable=False)
     date_paid = Column(Date, nullable=False)
     method = Column(String, nullable=False)                 # "M-Pesa", "Cash" or "Bank"
-    mpesa_code = Column(String, nullable=True)              # empty for Cash and Bank
+    mpesa_code = Column(String, nullable=True)
+    paystack_reference = Column(String, unique=True, nullable=True)
     month_paid_for = Column(String, nullable=False)         # e.g. "2026-12"
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
     tenant = relationship("Tenant", back_populates="payments")
+
+class PaystackCheckout(Base):
+    __tablename__ = "paystack_checkouts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    reference = Column(String, unique=True, nullable=False)
+    amount = Column(Integer, nullable=False)
+    month_paid_for = Column(String, nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
