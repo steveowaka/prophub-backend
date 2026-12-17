@@ -1,9 +1,19 @@
+
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.database import Base, engine, ensure_phase2_columns
 from app import models
-from app.routers import auth, properties, units, tenants, payments, dashboard, tenant
+from app.routers import (
+    auth,
+    properties,
+    units,
+    tenants,
+    payments,
+    dashboard,
+    tenant,
+    maintenance,
+)
 
 Base.metadata.create_all(bind=engine)
 ensure_phase2_columns(engine)
@@ -24,8 +34,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in [auth, properties, units, tenants, payments, dashboard, tenant]:
+for r in [
+    auth,
+    properties,
+    units,
+    tenants,
+    payments,
+    dashboard,
+    tenant,
+    maintenance,
+]:
     app.include_router(r.router)
+
 
 @app.get("/")
 def health_check():
